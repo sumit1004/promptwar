@@ -1,0 +1,21 @@
+# AI / Editor agent folders
+.agents/
+.claude/
+
+# Dependencies
+node_modules/
+
+# Environment variables (keep .env.example)
+.env
+.env.*
+!.env.example
+
+# Build & logs
+dist/
+build/
+*.log
+npm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
