@@ -13,11 +13,25 @@ import {
 
 const router = express.Router();
 
-const registerSchema = z.object({
+const organizerRegisterSchema = z.object({
   name: z.string().trim().min(2).max(120),
   email: z.string().trim().email().max(191),
   password: z.string().min(8).max(128),
   organizationName: z.string().trim().min(2).max(160).optional(),
+});
+
+const gamerRegisterSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  email: z.string().trim().email().max(191),
+  password: z.string().min(8).max(128),
+  gamerUsername: z
+    .string()
+    .trim()
+    .min(3)
+    .max(40)
+    .regex(/^[a-zA-Z0-9_.-]+$/, 'Username can only contain letters, numbers, _, ., -'),
+  country: z.string().trim().max(80).optional(),
+  bio: z.string().trim().max(500).optional(),
 });
 
 const loginSchema = z.object({
@@ -50,9 +64,9 @@ async function createSessionForUser(conn, userId, req) {
   return rawToken;
 }
 
-router.post('/register', async (req, res, next) => {
+async function handleOrganizerRegister(req, res, next) {
   try {
-    const payload = registerSchema.parse(req.body);
+    const payload = organizerRegisterSchema.parse(req.body);
     const normalizedEmail = payload.email.toLowerCase();
 
     const existing = await query('SELECT id FROM users WHERE email = ? LIMIT 1', [normalizedEmail]);
@@ -66,8 +80,8 @@ router.post('/register', async (req, res, next) => {
 
     const result = await withTransaction(async (conn) => {
       const [userRes] = await conn.execute(
-        `INSERT INTO users (name, email, password_hash, is_active)
-         VALUES (?, ?, ?, 1)`,
+        `INSERT INTO users (name, email, password_hash, account_type, is_active)
+         VALUES (?, ?, ?, 'ORGANIZER', 1)`,
         [payload.name, normalizedEmail, passwordHash]
       );
       const userId = userRes.insertId;
@@ -93,6 +107,7 @@ router.post('/register', async (req, res, next) => {
           id: userId,
           name: payload.name,
           email: normalizedEmail,
+          accountType: 'ORGANIZER',
           organizationId: orgId,
           orgRole: 'OWNER',
           orgName,
@@ -107,9 +122,9 @@ router.post('/register', async (req, res, next) => {
   } catch (err) {
     next(err);
   }
-});
+}
 
-router.post('/login', async (req, res, next) => {
+async function handleOrganizerLogin(req, res, next) {
   try {
     const payload = loginSchema.parse(req.body);
     const normalizedEmail = payload.email.toLowerCase();
@@ -120,6 +135,7 @@ router.post('/login', async (req, res, next) => {
         u.name,
         u.email,
         u.password_hash,
+        u.account_type,
         u.is_active,
         om.organization_id,
         om.role AS org_role,
@@ -127,8 +143,8 @@ router.post('/login', async (req, res, next) => {
         o.slug AS org_slug,
         o.plan AS org_plan
       FROM users u
-      INNER JOIN organization_members om ON om.user_id = u.id
-      INNER JOIN organizations o ON o.id = om.organization_id
+      LEFT JOIN organization_members om ON om.user_id = u.id
+      LEFT JOIN organizations o ON o.id = om.organization_id
       WHERE u.email = ?
       ORDER BY om.id ASC
       LIMIT 1`,
@@ -140,6 +156,14 @@ router.post('/login', async (req, res, next) => {
     }
 
     const userRow = rows[0];
+    if (userRow.account_type !== 'ORGANIZER') {
+      throw new AppError(
+        403,
+        'ACCOUNT_TYPE_MISMATCH',
+        'This is a Gamer account. Please use the Gamer Login portal.'
+      );
+    }
+
     if (!userRow.is_active) {
       throw new AppError(403, 'ACCOUNT_DISABLED', 'This account has been deactivated');
     }
@@ -149,9 +173,7 @@ router.post('/login', async (req, res, next) => {
       throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
     }
 
-    const rawToken = await withTransaction(async (conn) => {
-      return createSessionForUser(conn, userRow.id, req);
-    });
+    const rawToken = await withTransaction(async (conn) => createSessionForUser(conn, userRow.id, req));
 
     res.cookie(SESSION_COOKIE_NAME, rawToken, getSessionCookieOptions());
     return sendSuccess(req, res, {
@@ -159,11 +181,130 @@ router.post('/login', async (req, res, next) => {
         id: userRow.id,
         name: userRow.name,
         email: userRow.email,
+        accountType: 'ORGANIZER',
         organizationId: userRow.organization_id,
         orgRole: userRow.org_role,
         orgName: userRow.org_name,
         orgSlug: userRow.org_slug,
         orgPlan: userRow.org_plan,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+router.post('/register', handleOrganizerRegister);
+router.post('/organizer/register', handleOrganizerRegister);
+router.post('/login', handleOrganizerLogin);
+router.post('/organizer/login', handleOrganizerLogin);
+
+router.post('/gamer/register', async (req, res, next) => {
+  try {
+    const payload = gamerRegisterSchema.parse(req.body);
+    const normalizedEmail = payload.email.toLowerCase();
+
+    const existingEmail = await query('SELECT id FROM users WHERE email = ? LIMIT 1', [normalizedEmail]);
+    if (existingEmail.length > 0) {
+      throw new AppError(409, 'EMAIL_EXISTS', 'An account with this email already exists');
+    }
+
+    const existingTag = await query('SELECT id FROM users WHERE gamer_username = ? LIMIT 1', [
+      payload.gamerUsername,
+    ]);
+    if (existingTag.length > 0) {
+      throw new AppError(409, 'USERNAME_EXISTS', 'This gamer username is already taken');
+    }
+
+    const passwordHash = await bcrypt.hash(payload.password, 10);
+
+    const result = await withTransaction(async (conn) => {
+      const [userRes] = await conn.execute(
+        `INSERT INTO users (
+          name, email, password_hash, account_type, gamer_username, country, bio, is_public_profile, is_active
+        ) VALUES (?, ?, ?, 'GAMER', ?, ?, ?, 1, 1)`,
+        [
+          payload.name,
+          normalizedEmail,
+          passwordHash,
+          payload.gamerUsername,
+          payload.country || null,
+          payload.bio || null,
+        ]
+      );
+      const userId = userRes.insertId;
+      const rawToken = await createSessionForUser(conn, userId, req);
+
+      return {
+        rawToken,
+        user: {
+          id: userId,
+          name: payload.name,
+          email: normalizedEmail,
+          accountType: 'GAMER',
+          gamerUsername: payload.gamerUsername,
+          country: payload.country || null,
+          bio: payload.bio || null,
+          isPublicProfile: true,
+        },
+      };
+    });
+
+    res.cookie(SESSION_COOKIE_NAME, result.rawToken, getSessionCookieOptions());
+    return sendSuccess(req, res, { user: result.user }, 201);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/gamer/login', async (req, res, next) => {
+  try {
+    const payload = loginSchema.parse(req.body);
+    const normalizedEmail = payload.email.toLowerCase();
+
+    const rows = await query(
+      `SELECT id, name, email, password_hash, account_type, gamer_username, avatar_url, bio, country, is_public_profile, is_active
+       FROM users
+       WHERE email = ?
+       LIMIT 1`,
+      [normalizedEmail]
+    );
+
+    if (rows.length === 0) {
+      throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
+    }
+
+    const u = rows[0];
+    if (u.account_type !== 'GAMER') {
+      throw new AppError(
+        403,
+        'ACCOUNT_TYPE_MISMATCH',
+        'This is an Organizer account. Please use the Organizer Login portal.'
+      );
+    }
+    if (!u.is_active) {
+      throw new AppError(403, 'ACCOUNT_DISABLED', 'This account has been deactivated');
+    }
+
+    const valid = await bcrypt.compare(payload.password, u.password_hash);
+    if (!valid) {
+      throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
+    }
+
+    const rawToken = await withTransaction(async (conn) => createSessionForUser(conn, u.id, req));
+
+    res.cookie(SESSION_COOKIE_NAME, rawToken, getSessionCookieOptions());
+    return sendSuccess(req, res, {
+      user: {
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        accountType: 'GAMER',
+        gamerUsername: u.gamer_username,
+        avatarUrl: u.avatar_url,
+        bio: u.bio,
+        country: u.country,
+        isPublicProfile: Boolean(u.is_public_profile),
       },
     });
   } catch (err) {

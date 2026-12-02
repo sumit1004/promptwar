@@ -15,16 +15,80 @@ export function classifyError(error) {
   ) {
     return 'RETRYABLE';
   }
-  if (status === 400 || code.startsWith('INVALID_') || code.startsWith('VALIDATION_')) {
+  if (
+    status === 400 ||
+    code.startsWith('INVALID_') ||
+    code.startsWith('VALIDATION_') ||
+    code.startsWith('MISSING_')
+  ) {
     return 'VALIDATION';
   }
-  if (status === 409 || code.includes('CONFLICT') || code.includes('ALREADY_')) {
+  if (status === 409 || code.includes('CONFLICT') || code.includes('ALREADY_') || code.includes('INVARIANT')) {
     return 'CONFLICT';
   }
   if (status === 401 || status === 403 || code === 'UNREGISTERED_TOOL') {
     return 'PERMISSION';
   }
   return 'UNKNOWN';
+}
+
+/**
+ * General deterministic recovery strategy classifier for OpsPulse Agent.
+ */
+export function buildGeneralRecoveryProposal({
+  error,
+  category,
+  failedStep,
+  tournamentContext = null,
+  verifierViolations = [],
+}) {
+  const code = String(error?.code || '').toUpperCase();
+
+  if (category === 'PERMISSION' || code === 'UNREGISTERED_TOOL' || code === 'TOURNAMENT_LOCKED') {
+    return {
+      recoverable: false,
+      strategy: 'ESCALATE_TO_ORGANIZER',
+      reason: error?.message || 'Permission or locked-state error cannot be auto-recovered.',
+    };
+  }
+
+  if (code === 'SCHEDULE_CONFLICT_DETECTED' || verifierViolations.some((v) => v.code === 'SCHEDULE_CONFLICT_VIOLATION')) {
+    return {
+      recoverable: true,
+      strategy: 'REPLAN_SCHEDULE',
+      reason: 'Schedule overlap detected; re-plan with fresh slot offset.',
+    };
+  }
+
+  if (code === 'NO_ROUNDS_FOUND' || code === 'NO_GROUPS_FOUND') {
+    return {
+      recoverable: true,
+      strategy: 'CREATE_GROUPS_THEN_SCHEDULE',
+      reason: 'Missing groups/round for schedule generation; create groups first.',
+    };
+  }
+
+  if (code === 'UNRESOLVED_DISPUTES' || code === 'UNCONFIRMED_MATCHES') {
+    return {
+      recoverable: false,
+      strategy: 'ESCALATE_TO_ORGANIZER',
+      reason: error?.message || 'Mandatory disputes or unconfirmed matches must be resolved first.',
+    };
+  }
+
+  if (category === 'RETRYABLE') {
+    return {
+      recoverable: true,
+      strategy: 'TRANSIENT_RETRY_EXHAUSTED',
+      reason: 'Transient service failure; safe to re-plan or retry with idempotency.',
+    };
+  }
+
+  return {
+    recoverable: Boolean(tournamentContext?.tournament?.id && failedStep),
+    strategy: 'REPLAN_OR_ESCALATE',
+    reason: error?.message || 'Unexpected step failure; attempting bounded re-plan.',
+  };
 }
 
 /**
@@ -35,7 +99,7 @@ export function computeWithdrawalRecoveryDiff({
   activeTeams = [],
   withdrawnTeams = [],
   waitlistedRegistrations = [],
-  groupSize = 16,
+  groupSize = 12,
   maxTeams = 48,
 }) {
   const openSlots = Math.max(0, maxTeams - activeTeams.length);
@@ -76,7 +140,7 @@ export function computeWithdrawalRecoveryDiff({
   };
 }
 
-export async function buildWithdrawalRecoveryProposal(tournamentId, groupSize = 16) {
+export async function buildWithdrawalRecoveryProposal(tournamentId, groupSize = 12) {
   const [tournament] = await query(`SELECT id, max_teams FROM tournaments WHERE id = ? LIMIT 1`, [
     tournamentId,
   ]);

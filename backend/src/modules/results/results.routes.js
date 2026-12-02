@@ -1,7 +1,7 @@
 import express from 'express';
 import multer from 'multer';
 import { query } from '../../db/pool.js';
-import { requireAuth, requireRole } from '../../middleware/authMiddleware.js';
+import { requireAuth, requireOrganizer, requireRole } from '../../middleware/authMiddleware.js';
 import { AppError, sendSuccess } from '../../middleware/errorHandler.js';
 import { getTournamentContext } from '../tournaments/tournaments.service.js';
 import {
@@ -17,7 +17,7 @@ const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 },
 });
 
-router.use(requireAuth);
+router.use(requireAuth, requireOrganizer);
 
 router.get('/matches/:matchId/results', async (req, res, next) => {
   try {

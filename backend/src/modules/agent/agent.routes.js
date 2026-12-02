@@ -1,5 +1,5 @@
 import express from 'express';
-import { requireAuth, requireRole } from '../../middleware/authMiddleware.js';
+import { requireAuth, requireOrganizer, requireRole } from '../../middleware/authMiddleware.js';
 import { AppError, sendSuccess } from '../../middleware/errorHandler.js';
 import {
   cancelAgentRun,
@@ -11,7 +11,7 @@ import { listTools } from './toolRegistry.js';
 
 const router = express.Router();
 
-router.use(requireAuth);
+router.use(requireAuth, requireOrganizer);
 
 router.get('/tools', (_req, res) => {
   return sendSuccess(_req, res, { tools: listTools() });

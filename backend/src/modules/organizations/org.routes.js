@@ -1,11 +1,11 @@
 import express from 'express';
 import { query } from '../../db/pool.js';
 import { AppError, sendSuccess } from '../../middleware/errorHandler.js';
-import { requireAuth } from '../../middleware/authMiddleware.js';
+import { requireAuth, requireOrganizer } from '../../middleware/authMiddleware.js';
 
 const router = express.Router();
 
-router.use(requireAuth);
+router.use(requireAuth, requireOrganizer);
 
 router.get('/current', async (req, res, next) => {
   try {

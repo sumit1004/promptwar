@@ -21,6 +21,9 @@ export function PublicNavbar() {
         <Link to="/t/bgmi-campus-masters-2026" style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
           Live Event Hub
         </Link>
+        <Link to="/gamer/login" className="btn btn-secondary btn-sm">
+          Player Portal
+        </Link>
         <Link to="/login" className="btn btn-primary btn-sm">
           Organizer Login
         </Link>

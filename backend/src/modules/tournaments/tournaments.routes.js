@@ -1,6 +1,6 @@
 import express from 'express';
 import { query } from '../../db/pool.js';
-import { requireAuth, requireRole } from '../../middleware/authMiddleware.js';
+import { requireAuth, requireOrganizer, requireRole } from '../../middleware/authMiddleware.js';
 import { sendSuccess } from '../../middleware/errorHandler.js';
 import {
   createRuleVersion,
@@ -13,7 +13,7 @@ import {
 
 const router = express.Router();
 
-router.use(requireAuth);
+router.use(requireAuth, requireOrganizer);
 
 router.get('/', async (req, res, next) => {
   try {

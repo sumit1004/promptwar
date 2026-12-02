@@ -14,6 +14,7 @@ export async function createApprovalRequest(
     organizationId,
     tournamentId = null,
     runId = null,
+    stepId = null,
     actionType,
     title,
     description,
@@ -28,14 +29,15 @@ export async function createApprovalRequest(
 ) {
   const res = await query(
     `INSERT INTO approvals (
-      organization_id, tournament_id, run_id, action_type, title, description,
+      organization_id, tournament_id, run_id, step_id, action_type, title, description,
       reason, payload_json, evidence_json, impact_summary, risk_level,
       status, requested_by_user_id
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)`,
     [
       organizationId,
       tournamentId,
       runId,
+      stepId,
       actionType,
       title,
       description,
@@ -191,6 +193,7 @@ export async function decideApproval(
       organizationId,
       tournamentId: approval.tournament_id,
       runId: approval.run_id,
+      stepId: approval.step_id || originalPayload?.gateStepId || null,
       actionType: approval.action_type,
       decision: normalizedDecision,
       finalPayload,
@@ -217,6 +220,9 @@ export async function decideApproval(
     if (txResult.runId && resumeRunCallback) {
       await resumeRunCallback(txResult.runId, {
         approvalId: txResult.approvalId,
+        actionType: txResult.actionType,
+        args,
+        stepId: txResult.stepId,
         executionResult,
         userId,
         io,

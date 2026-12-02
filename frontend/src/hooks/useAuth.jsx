@@ -25,17 +25,36 @@ export function AuthProvider({ children }) {
   }, [refreshUser]);
 
   const login = useCallback(async (email, password) => {
-    const data = await api.post('/api/auth/login', { email, password });
+    const data = await api.post('/api/auth/organizer/login', { email, password });
     setUser(data.user);
     return data.user;
   }, []);
 
   const register = useCallback(async ({ name, email, password, organizationName }) => {
-    const data = await api.post('/api/auth/register', {
+    const data = await api.post('/api/auth/organizer/register', {
       name,
       email,
       password,
       organizationName: organizationName || undefined,
+    });
+    setUser(data.user);
+    return data.user;
+  }, []);
+
+  const gamerLogin = useCallback(async (email, password) => {
+    const data = await api.post('/api/auth/gamer/login', { email, password });
+    setUser(data.user);
+    return data.user;
+  }, []);
+
+  const gamerRegister = useCallback(async ({ name, email, password, gamerUsername, country, bio }) => {
+    const data = await api.post('/api/auth/gamer/register', {
+      name,
+      email,
+      password,
+      gamerUsername,
+      country: country || undefined,
+      bio: bio || undefined,
     });
     setUser(data.user);
     return data.user;
@@ -50,7 +69,18 @@ export function AuthProvider({ children }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, refreshUser }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        login,
+        register,
+        gamerLogin,
+        gamerRegister,
+        logout,
+        refreshUser,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

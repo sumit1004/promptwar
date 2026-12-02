@@ -2,8 +2,9 @@ import { AppError } from '../../middleware/errorHandler.js';
 import { tournamentTools } from './tools/tournamentTools.js';
 import { operationsTools } from './tools/operationsTools.js';
 import { governanceTools } from './tools/governanceTools.js';
+import { evoqTools } from './tools/evoqTools.js';
 
-const ALL_TOOLS = [...tournamentTools, ...operationsTools, ...governanceTools];
+const ALL_TOOLS = [...tournamentTools, ...operationsTools, ...governanceTools, ...evoqTools];
 
 export const TOOL_REGISTRY = new Map(ALL_TOOLS.map((tool) => [tool.name, tool]));
 

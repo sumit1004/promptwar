@@ -25,6 +25,8 @@ import agentRoutes from './modules/agent/agent.routes.js';
 import approvalRoutes from './modules/approvals/approvals.routes.js';
 import disputeRoutes from './modules/disputes/disputes.routes.js';
 import publicRoutes from './modules/public/public.routes.js';
+import gamerRoutes from './modules/gamer/gamer.routes.js';
+import paymentRoutes from './modules/payments/payments.routes.js';
 import { withdrawTeam } from './modules/teams/teams.service.js';
 import { generateBalancedGroups } from './modules/groups/groups.service.js';
 import { generateSchedule } from './modules/scheduling/scheduling.service.js';
@@ -63,12 +65,14 @@ export function createApp() {
   // Core API Modules
   app.use('/api', publicRoutes);
   app.use('/api/auth', authRoutes);
+  app.use('/api/gamer', gamerRoutes);
   app.use('/api/organizations', orgRoutes);
   app.use('/api/agent', agentRoutes);
   app.use('/api/approvals', approvalRoutes);
   app.use('/api', disputeRoutes);
   app.use('/api/tournaments', tournamentRoutes);
   app.use('/api/tournaments/:id', registrationRoutes);
+  app.use('/api/tournaments/:id/payments', paymentRoutes);
   app.use('/api/tournaments/:id/teams', teamRoutes);
   app.use('/api/tournaments/:id/groups', groupRoutes);
   app.use('/api/tournaments/:id', schedulingRoutes);
@@ -77,9 +81,16 @@ export function createApp() {
   app.use('/api/tournaments/:id/leaderboard', leaderboardRoutes);
   app.use('/api/tournaments/:id/analytics', analyticsRoutes);
 
-  // Demo Reset & Disruption Simulator Endpoints
+  // Demo Reset & Disruption Simulator Endpoints (disabled in production)
   app.post('/api/demo/reset', async (req, res, next) => {
     try {
+      if (env.NODE_ENV === 'production') {
+        return res.status(403).json({
+          success: false,
+          error: { code: 'DEMO_DISABLED_IN_PRODUCTION', message: 'Demo endpoints are disabled in production.' },
+          requestId: req.requestId || null,
+        });
+      }
       const summary = await resetAndSeedDemo();
       return sendSuccess(req, res, {
         message: 'Demo workspace reset and seeded successfully.',
@@ -92,6 +103,13 @@ export function createApp() {
 
   app.post('/api/demo/disrupt', async (req, res, next) => {
     try {
+      if (env.NODE_ENV === 'production') {
+        return res.status(403).json({
+          success: false,
+          error: { code: 'DEMO_DISABLED_IN_PRODUCTION', message: 'Demo endpoints are disabled in production.' },
+          requestId: req.requestId || null,
+        });
+      }
       const scenario = String(req.body?.scenario || req.body?.type || 'WITHDRAW_TEAMS').toUpperCase();
       const io = req.app.get('io');
 

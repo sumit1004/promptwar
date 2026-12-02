@@ -7,6 +7,13 @@ import { withTransaction } from '../pool.js';
 const __filename = fileURLToPath(import.meta.url);
 
 const TABLES_IN_TRUNCATE_ORDER = [
+  'gamer_achievements',
+  'notifications',
+  'payment_records',
+  'team_invitations',
+  'gamer_team_members',
+  'gamer_teams',
+  'gamer_game_identities',
   'activity_logs',
   'disputes',
   'approvals',
@@ -347,10 +354,42 @@ export async function resetAndSeedDemo() {
       ]
     );
 
+    // 7. Demo Gamer Account (Rohan Verma / gamer@evoq.gg / EvoQ@2026)
+    const gamerHash = await bcrypt.hash('EvoQ@2026', 10);
+    const [gamerRes] = await conn.execute(
+      `INSERT INTO users (name, email, password_hash, account_type, gamer_username, country, bio, is_active)
+       VALUES (?, ?, ?, 'GAMER', ?, 'India', 'IGL for Velox Rising in EvoQ BGMI qualifiers.', 1)`,
+      ['Rohan Verma', 'gamer@evoq.gg', gamerHash, 'RohanClutch']
+    );
+    const gamerId = gamerRes.insertId;
+
+    await conn.execute(
+      `INSERT INTO gamer_game_identities (user_id, game_title, in_game_name, in_game_id, region)
+       VALUES (?, 'BGMI', 'VLX_IGL1', 'BGMIW9001', 'India')`,
+      [gamerId]
+    );
+
+    const [gtRes] = await conn.execute(
+      `INSERT INTO gamer_teams (name, tag, game_title, captain_user_id, description)
+       VALUES ('Velox Rising', 'VLX', 'BGMI', ?, 'Competitive campus BGMI roster.')`,
+      [gamerId]
+    );
+    await conn.execute(
+      `INSERT INTO gamer_team_members (gamer_team_id, user_id, role) VALUES (?, ?, 'CAPTAIN')`,
+      [gtRes.insertId, gamerId]
+    );
+
+    await conn.execute(
+      `INSERT INTO notifications (user_id, tournament_id, type, title, message)
+       VALUES (?, ?, 'SYSTEM', 'Welcome to EvoQ Player Hub', 'Your squad Velox Rising is currently #1 on the BGMI Campus Masters 2026 waitlist.')`,
+      [gamerId, tournamentId]
+    );
+
     return {
       organizationId: orgId,
       tournamentId,
       organizerEmail: 'organizer@opspulse.ai',
+      gamerEmail: 'gamer@evoq.gg',
       activeTeams: 48,
       waitlistedRegistrations: 3,
       rejectedRegistrations: 2,

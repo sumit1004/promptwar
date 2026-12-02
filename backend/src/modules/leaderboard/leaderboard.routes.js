@@ -1,5 +1,5 @@
 import express from 'express';
-import { requireAuth, requireRole } from '../../middleware/authMiddleware.js';
+import { requireAuth, requireOrganizer, requireRole } from '../../middleware/authMiddleware.js';
 import { sendSuccess } from '../../middleware/errorHandler.js';
 import { getTournamentContext } from '../tournaments/tournaments.service.js';
 import { computeStandings } from '../scoring/scoring.service.js';
@@ -11,7 +11,7 @@ import {
 
 const router = express.Router({ mergeParams: true });
 
-router.use(requireAuth);
+router.use(requireAuth, requireOrganizer);
 
 router.get('/', async (req, res, next) => {
   try {

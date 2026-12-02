@@ -2,6 +2,7 @@ import http from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import { env } from './config/env.js';
 import { createApp } from './app.js';
+import { recoverStaleRunsOnStartup } from './modules/agent/orchestrator.js';
 
 const app = createApp();
 const httpServer = http.createServer(app);
@@ -46,4 +47,13 @@ io.on('connection', (socket) => {
 httpServer.listen(env.PORT, () => {
   console.log(`🚀 OpsPulse Studio backend running on http://localhost:${env.PORT}`);
   console.log(`   CORS origin: ${env.FRONTEND_URL}`);
+  recoverStaleRunsOnStartup()
+    .then((res) => {
+      if (res.recoveredCount > 0) {
+        console.warn(`⚠️  Marked ${res.recoveredCount} interrupted RUNNING agent run(s) as FAILED on startup.`);
+      }
+    })
+    .catch((err) => {
+      console.error('Startup agent recovery check failed:', err.message);
+    });
 });

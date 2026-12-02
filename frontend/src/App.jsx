@@ -21,8 +21,19 @@ import PublicEventPage from './pages/PublicEventPage.jsx';
 import PublicRegisterPage from './pages/PublicRegisterPage.jsx';
 import PublicLeaderboardPage from './pages/PublicLeaderboardPage.jsx';
 import ObsOverlayPage from './pages/ObsOverlayPage.jsx';
+import GamerShell from './components/layout/GamerShell.jsx';
+import GamerLoginPage from './pages/gamer/GamerLoginPage.jsx';
+import GamerRegisterPage from './pages/gamer/GamerRegisterPage.jsx';
+import GamerHomePage from './pages/gamer/GamerHomePage.jsx';
+import GamerDiscoverPage from './pages/gamer/GamerDiscoverPage.jsx';
+import GamerRegistrationsPage from './pages/gamer/GamerRegistrationsPage.jsx';
+import GamerTeamPage from './pages/gamer/GamerTeamPage.jsx';
+import GamerMatchesPage from './pages/gamer/GamerMatchesPage.jsx';
+import GamerResultsPage from './pages/gamer/GamerResultsPage.jsx';
+import GamerNotificationsPage from './pages/gamer/GamerNotificationsPage.jsx';
+import GamerProfilePage from './pages/gamer/GamerProfilePage.jsx';
 
-function ProtectedRoute({ children }) {
+function ProtectedOrganizerRoute({ children }) {
   const { user, loading } = useAuth();
 
   if (loading) {
@@ -37,6 +48,32 @@ function ProtectedRoute({ children }) {
     return <Navigate to="/login" replace />;
   }
 
+  if (user.accountType === 'GAMER') {
+    return <Navigate to="/gamer" replace />;
+  }
+
+  return children;
+}
+
+function ProtectedGamerRoute({ children }) {
+  const { user, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="auth-page">
+        <p style={{ color: 'var(--text-secondary)' }}>Verifying player session...</p>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/gamer/login" replace />;
+  }
+
+  if (user.accountType !== 'GAMER') {
+    return <Navigate to="/app" replace />;
+  }
+
   return children;
 }
 
@@ -46,13 +83,13 @@ function PublicOnlyRoute({ children }) {
   if (loading) {
     return (
       <div className="auth-page">
-        <p style={{ color: 'var(--text-secondary)' }}>Loading OpsPulse Studio...</p>
+        <p style={{ color: 'var(--text-secondary)' }}>Loading EvoQ × OpsPulse...</p>
       </div>
     );
   }
 
   if (user) {
-    return <Navigate to="/app" replace />;
+    return <Navigate to={user.accountType === 'GAMER' ? '/gamer' : '/app'} replace />;
   }
 
   return children;
@@ -89,14 +126,49 @@ export default function App() {
               </PublicOnlyRoute>
             }
           />
+          <Route
+            path="/gamer/login"
+            element={
+              <PublicOnlyRoute>
+                <GamerLoginPage />
+              </PublicOnlyRoute>
+            }
+          />
+          <Route
+            path="/gamer/register"
+            element={
+              <PublicOnlyRoute>
+                <GamerRegisterPage />
+              </PublicOnlyRoute>
+            }
+          />
+
+          {/* Protected Gamer Portal */}
+          <Route
+            path="/gamer"
+            element={
+              <ProtectedGamerRoute>
+                <GamerShell />
+              </ProtectedGamerRoute>
+            }
+          >
+            <Route index element={<GamerHomePage />} />
+            <Route path="discover" element={<GamerDiscoverPage />} />
+            <Route path="registrations" element={<GamerRegistrationsPage />} />
+            <Route path="team" element={<GamerTeamPage />} />
+            <Route path="matches" element={<GamerMatchesPage />} />
+            <Route path="results" element={<GamerResultsPage />} />
+            <Route path="notifications" element={<GamerNotificationsPage />} />
+            <Route path="profile" element={<GamerProfilePage />} />
+          </Route>
 
           {/* Protected Organizer Control Room */}
           <Route
             path="/app"
             element={
-              <ProtectedRoute>
+              <ProtectedOrganizerRoute>
                 <AppShell />
-              </ProtectedRoute>
+              </ProtectedOrganizerRoute>
             }
           >
             <Route index element={<CommandCenterPage />} />

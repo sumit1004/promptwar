@@ -41,13 +41,21 @@ const DEFAULT_TIEBREAKERS = ['total_points', 'placement_points', 'total_kills', 
 export const createTournamentSchema = z.object({
   name: z.string().trim().min(3).max(200),
   game_title: z.string().trim().min(1).max(100).default('BGMI'),
+  description: z.string().max(2000).optional().nullable(),
   format: z.enum(['BATTLE_ROYALE', 'BRACKET', 'LEAGUE']).default('BATTLE_ROYALE'),
   max_teams: z.coerce.number().int().min(2).max(512).default(48),
-  team_size: z.coerce.number().int().min(1).max(12).default(4),
+  team_size: z.coerce.number().int().min(2).max(12).default(4),
   max_substitutes: z.coerce.number().int().min(0).max(5).default(1),
+  group_size: z.coerce.number().int().min(2).max(32).default(12),
   prize_pool: z.coerce.number().min(0).default(0),
+  entry_fee: z.coerce.number().min(0).default(0),
   currency: z.string().trim().min(2).max(10).default('INR'),
+  is_public: z.boolean().default(true),
   starts_at: z.string().datetime().optional().nullable(),
+  registration_deadline: z.string().datetime().optional().nullable(),
+  ends_at: z.string().datetime().optional().nullable(),
+  payment_qr_url: z.string().max(512).optional().nullable(),
+  payment_instructions: z.string().max(1000).optional().nullable(),
   rules: z
     .object({
       points_per_kill: z.coerce.number().min(0).default(1),
@@ -61,12 +69,20 @@ export const createTournamentSchema = z.object({
 export const updateTournamentSchema = z.object({
   name: z.string().trim().min(3).max(200).optional(),
   game_title: z.string().trim().min(1).max(100).optional(),
+  description: z.string().max(2000).optional().nullable(),
   max_teams: z.coerce.number().int().min(2).max(512).optional(),
-  team_size: z.coerce.number().int().min(1).max(12).optional(),
+  team_size: z.coerce.number().int().min(2).max(12).optional(),
   max_substitutes: z.coerce.number().int().min(0).max(5).optional(),
+  group_size: z.coerce.number().int().min(2).max(32).optional(),
   prize_pool: z.coerce.number().min(0).optional(),
+  entry_fee: z.coerce.number().min(0).optional(),
   currency: z.string().trim().min(2).max(10).optional(),
+  is_public: z.boolean().optional(),
   starts_at: z.string().datetime().optional().nullable(),
+  registration_deadline: z.string().datetime().optional().nullable(),
+  ends_at: z.string().datetime().optional().nullable(),
+  payment_qr_url: z.string().max(512).optional().nullable(),
+  payment_instructions: z.string().max(1000).optional().nullable(),
 });
 
 export const createRuleVersionSchema = z.object({
@@ -203,23 +219,32 @@ export async function createTournament(organizationId, userId, payload) {
   const tournamentId = await withTransaction(async (conn) => {
     const [tRes] = await conn.execute(
       `INSERT INTO tournaments (
-        organization_id, name, slug, game_title, format,
-        max_teams, team_size, max_substitutes, prize_pool, currency,
-        status, overlay_token, starts_at, created_by_user_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)`,
+        organization_id, name, slug, game_title, description, format,
+        max_teams, team_size, max_substitutes, group_size, prize_pool, entry_fee, currency,
+        status, is_public, overlay_token, payment_qr_url, payment_instructions,
+        starts_at, registration_deadline, ends_at, created_by_user_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         organizationId,
         data.name,
         slug,
         data.game_title,
+        data.description || null,
         data.format,
         data.max_teams,
         data.team_size,
         data.max_substitutes,
+        data.group_size,
         data.prize_pool,
+        data.entry_fee,
         data.currency,
+        data.is_public ? 1 : 0,
         overlayToken,
+        data.payment_qr_url || null,
+        data.payment_instructions || null,
         data.starts_at ? new Date(data.starts_at) : null,
+        data.registration_deadline ? new Date(data.registration_deadline) : null,
+        data.ends_at ? new Date(data.ends_at) : null,
         userId || null,
       ]
     );
@@ -262,6 +287,9 @@ export async function createTournament(organizationId, userId, payload) {
 export async function updateTournament(tournamentId, organizationId, payload, actor = {}) {
   const data = updateTournamentSchema.parse(payload);
   const existing = await getTournamentContext(tournamentId, organizationId);
+  if (existing.tournament.is_locked) {
+    throw new AppError(400, 'TOURNAMENT_LOCKED', 'Completed tournament records are locked and cannot be modified');
+  }
 
   const updates = [];
   const params = [];
@@ -269,7 +297,13 @@ export async function updateTournament(tournamentId, organizationId, payload, ac
   for (const [key, value] of Object.entries(data)) {
     if (value !== undefined) {
       updates.push(`${key} = ?`);
-      params.push(key === 'starts_at' && value ? new Date(value) : value);
+      if (['starts_at', 'registration_deadline', 'ends_at'].includes(key) && value) {
+        params.push(new Date(value));
+      } else if (key === 'is_public') {
+        params.push(value ? 1 : 0);
+      } else {
+        params.push(value);
+      }
     }
   }
 
@@ -331,10 +365,41 @@ export async function transitionTournamentStatus(tournamentId, organizationId, t
       );
     }
 
-    await conn.execute(`UPDATE tournaments SET status = ? WHERE id = ?`, [
-      normalizedTarget,
-      tournamentId,
-    ]);
+    if (normalizedTarget === 'COMPLETED') {
+      const [openDisputes] = await conn.execute(
+        `SELECT COUNT(*) AS cnt FROM disputes WHERE tournament_id = ? AND status IN ('OPEN', 'INVESTIGATING')`,
+        [tournamentId]
+      );
+      if (Number(openDisputes[0].cnt) > 0) {
+        throw new AppError(
+          400,
+          'UNRESOLVED_DISPUTES',
+          `Cannot complete tournament while ${openDisputes[0].cnt} dispute(s) remain unresolved.`
+        );
+      }
+
+      const [pendingMatches] = await conn.execute(
+        `SELECT COUNT(*) AS cnt FROM matches WHERE tournament_id = ? AND status IN ('LIVE', 'RESULTS_UPLOADED')`,
+        [tournamentId]
+      );
+      if (Number(pendingMatches[0].cnt) > 0) {
+        throw new AppError(
+          400,
+          'UNCONFIRMED_MATCHES',
+          `Cannot complete tournament while ${pendingMatches[0].cnt} match(es) have unconfirmed results.`
+        );
+      }
+
+      await conn.execute(
+        `UPDATE tournaments SET status = 'COMPLETED', is_locked = 1, completed_at = NOW() WHERE id = ?`,
+        [tournamentId]
+      );
+    } else {
+      await conn.execute(`UPDATE tournaments SET status = ? WHERE id = ?`, [
+        normalizedTarget,
+        tournamentId,
+      ]);
+    }
 
     await conn.execute(
       `INSERT INTO activity_logs (

@@ -22,6 +22,22 @@ export function getSessionCookieOptions() {
   };
 }
 
+/**
+ * Pure account-type isolation guard used by middleware and unit tests.
+ */
+export function assertAccountTypeAllowed(user, expectedType) {
+  if (!user) {
+    throw new AppError(401, 'UNAUTHORIZED', 'Authentication required');
+  }
+  if (user.accountType !== expectedType) {
+    throw new AppError(
+      403,
+      'FORBIDDEN_ACCOUNT_TYPE',
+      `This endpoint requires a ${expectedType} account (current: ${user.accountType}).`
+    );
+  }
+}
+
 export async function requireAuth(req, _res, next) {
   try {
     const rawToken = req.cookies?.[SESSION_COOKIE_NAME];
@@ -30,44 +46,80 @@ export async function requireAuth(req, _res, next) {
     }
 
     const tokenHash = hashSessionToken(rawToken);
-    const rows = await query(
+    const userRows = await query(
       `SELECT
         s.id AS session_id,
         u.id AS user_id,
         u.name AS user_name,
         u.email AS user_email,
-        u.is_active AS is_active,
+        u.account_type AS account_type,
+        u.gamer_username AS gamer_username,
+        u.avatar_url AS avatar_url,
+        u.bio AS bio,
+        u.country AS country,
+        u.is_public_profile AS is_public_profile,
+        u.is_active AS is_active
+      FROM sessions s
+      INNER JOIN users u ON u.id = s.user_id
+      WHERE s.token_hash = ?
+        AND s.expires_at > NOW()
+        AND u.is_active = 1
+      LIMIT 1`,
+      [tokenHash]
+    );
+
+    if (userRows.length === 0) {
+      throw new AppError(401, 'SESSION_EXPIRED', 'Session is invalid or expired');
+    }
+
+    const u = userRows[0];
+
+    if (u.account_type === 'GAMER') {
+      req.user = {
+        id: u.user_id,
+        name: u.user_name,
+        email: u.user_email,
+        accountType: 'GAMER',
+        gamerUsername: u.gamer_username,
+        avatarUrl: u.avatar_url,
+        bio: u.bio,
+        country: u.country,
+        isPublicProfile: Boolean(u.is_public_profile),
+      };
+      req.sessionTokenHash = tokenHash;
+      return next();
+    }
+
+    const orgRows = await query(
+      `SELECT
         om.organization_id AS organization_id,
         om.role AS org_role,
         o.name AS org_name,
         o.slug AS org_slug,
         o.plan AS org_plan
-      FROM sessions s
-      INNER JOIN users u ON u.id = s.user_id
-      INNER JOIN organization_members om ON om.user_id = u.id
+      FROM organization_members om
       INNER JOIN organizations o ON o.id = om.organization_id
-      WHERE s.token_hash = ?
-        AND s.expires_at > NOW()
-        AND u.is_active = 1
+      WHERE om.user_id = ?
       ORDER BY om.id ASC
       LIMIT 1`,
-      [tokenHash]
+      [u.user_id]
     );
 
-    if (rows.length === 0) {
-      throw new AppError(401, 'SESSION_EXPIRED', 'Session is invalid or expired');
+    if (orgRows.length === 0) {
+      throw new AppError(403, 'NO_ORGANIZATION', 'Organizer account is not attached to any organization');
     }
 
-    const row = rows[0];
+    const org = orgRows[0];
     req.user = {
-      id: row.user_id,
-      name: row.user_name,
-      email: row.user_email,
-      organizationId: row.organization_id,
-      orgRole: row.org_role,
-      orgName: row.org_name,
-      orgSlug: row.org_slug,
-      orgPlan: row.org_plan,
+      id: u.user_id,
+      name: u.user_name,
+      email: u.user_email,
+      accountType: 'ORGANIZER',
+      organizationId: org.organization_id,
+      orgRole: org.org_role,
+      orgName: org.org_name,
+      orgSlug: org.org_slug,
+      orgPlan: org.org_plan,
     };
     req.sessionTokenHash = tokenHash;
 
@@ -77,21 +129,39 @@ export async function requireAuth(req, _res, next) {
   }
 }
 
+export function requireOrganizer(req, _res, next) {
+  try {
+    assertAccountTypeAllowed(req.user, 'ORGANIZER');
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export function requireGamer(req, _res, next) {
+  try {
+    assertAccountTypeAllowed(req.user, 'GAMER');
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+}
+
 export function requireRole(allowedRoles = []) {
   return (req, _res, next) => {
-    if (!req.user) {
-      return next(new AppError(401, 'UNAUTHORIZED', 'Authentication required'));
-    }
-    if (!allowedRoles.includes(req.user.orgRole)) {
-      return next(
-        new AppError(
+    try {
+      assertAccountTypeAllowed(req.user, 'ORGANIZER');
+      if (!allowedRoles.includes(req.user.orgRole)) {
+        throw new AppError(
           403,
           'FORBIDDEN',
           `Role ${req.user.orgRole} does not have permission for this action`,
           { requiredRoles: allowedRoles }
-        )
-      );
+        );
+      }
+      return next();
+    } catch (err) {
+      return next(err);
     }
-    return next();
   };
 }
