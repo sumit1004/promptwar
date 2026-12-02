@@ -102,4 +102,38 @@ router.get('/members', async (req, res, next) => {
   }
 });
 
+router.get('/activity', async (req, res, next) => {
+  try {
+    const conditions = ['al.organization_id = ?'];
+    const params = [req.user.organizationId];
+
+    if (req.query.tournamentId) {
+      conditions.push('al.tournament_id = ?');
+      params.push(Number(req.query.tournamentId));
+    }
+    if (req.query.actorType) {
+      conditions.push('al.actor_type = ?');
+      params.push(String(req.query.actorType).toUpperCase());
+    }
+
+    const logs = await query(
+      `SELECT
+        al.*,
+        t.name AS tournament_name,
+        u.name AS actor_user_name
+      FROM activity_logs al
+      LEFT JOIN tournaments t ON t.id = al.tournament_id
+      LEFT JOIN users u ON u.id = al.actor_user_id
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY al.created_at DESC
+      LIMIT 100`,
+      params
+    );
+
+    return sendSuccess(req, res, { logs });
+  } catch (err) {
+    next(err);
+  }
+});
+
 export default router;

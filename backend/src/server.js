@@ -13,6 +13,8 @@ export const io = new SocketIOServer(httpServer, {
   },
 });
 
+app.set('io', io);
+
 io.on('connection', (socket) => {
   socket.on('join:tournament', (tournamentId) => {
     if (tournamentId !== undefined && tournamentId !== null && String(tournamentId).trim() !== '') {

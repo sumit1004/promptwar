@@ -1,13 +1,13 @@
 :root {
   /* Control-Room Surfaces */
-  --bg-canvas: #090c12;
-  --bg-surface: #111622;
-  --bg-elevated: #171e2e;
-  --bg-hover: #1e273b;
+  --bg-canvas: #0b0f17;
+  --bg-surface: #121824;
+  --bg-elevated: #192232;
+  --bg-hover: #202b3f;
 
   /* Borders */
-  --border-subtle: #232d42;
-  --border-strong: #32405e;
+  --border-subtle: #243044;
+  --border-strong: #354663;
 
   /* Typography */
   --text-primary: #f1f5f9;
